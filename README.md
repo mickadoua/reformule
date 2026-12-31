@@ -33,7 +33,7 @@ Claude Code is the default. The provider is changed in Settings > Correction.
 | --- | --- | --- |
 | [Claude Code](https://code.claude.com) | Installed and signed in, with `claude` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin` | Anthropic |
 | [Ollama](https://ollama.com) | Running, with a model pulled | Stays on your Mac, except for models whose name ends in `cloud` |
-| [LM Studio](https://lmstudio.ai) | Its local server started, with a model downloaded | Stays on your Mac |
+| [LM Studio](https://lmstudio.ai) | Its local server started, with a model downloaded | Stays on your Mac, or goes to your other device if you use LM Link |
 | OpenAI, Mistral, Google Gemini, OpenRouter | An API key, billed by the provider | That provider |
 | Any other OpenAI-compatible server (llama.cpp, vLLM, LiteLLM…) | Its address, and a key if it asks for one | That server |
 

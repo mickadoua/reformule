@@ -18,7 +18,7 @@ window.SITE = {
         { icon: 'text', title: 'Right-click', text: 'Two entries in the Services menu: correct and rephrase, or correct only. The clipboard comes back as it was.' },
         { icon: 'shield', title: 'Structure protected', text: 'Only the changed words are replaced when the app allows it. URLs and code are swapped for tokens.' }],
       downloadTitle: 'Build it yourself', downloadIntro: 'Build it from source: one command, no paid Apple account needed.',
-      buildText: 'Clone the repository and follow the build steps.', downloadNote: 'Requires macOS 26 on Apple silicon and a model: Claude Code, a local model with Ollama or LM Studio, or an API key (OpenAI, Mistral, Gemini, OpenRouter). Your text goes to the provider you choose, and stays on your Mac with a local model. In automatic mode, it is sent at every pause.' },
+      buildText: 'Clone the repository and follow the build steps.', downloadNote: 'Requires macOS 26 on Apple silicon and Claude Code, installed and signed in. Your text is sent to Anthropic by Claude Code, with your signed-in account, and counts against its subscription or billing. In automatic mode, it is sent at every pause.' },
     fr: { tagline: 'De meilleurs textes, mise en forme intacte', eyebrow: 'Appli macOS · Apache-2.0',
       h1: 'De meilleurs textes, <em>mise en forme intacte.</em>',
       lede: 'Reformule corrige et reformule le texte de n’importe quel champ sur macOS, par un raccourci, un clic droit, ou toute seule quand vous arrêtez d’écrire. Seuls les mots modifiés sont remplacés.',
@@ -30,6 +30,6 @@ window.SITE = {
         { icon: 'text', title: 'Clic droit', text: 'Deux entrées dans le menu Services : corriger et reformuler, ou corriger seulement. Le presse-papiers revient comme avant.' },
         { icon: 'shield', title: 'Structure protégée', text: 'Seuls les mots modifiés sont remplacés quand l’app le permet. URL et code deviennent des jetons.' }],
       downloadTitle: 'À compiler soi-même', downloadIntro: 'Compilez-la depuis les sources : une commande, sans compte Apple payant.',
-      buildText: 'Clonez le dépôt et suivez les étapes de compilation.', downloadNote: 'Demande macOS 26 sur Apple silicon et un modèle : Claude Code, un modèle local avec Ollama ou LM Studio, ou une clé API (OpenAI, Mistral, Gemini, OpenRouter). Votre texte va au fournisseur choisi, et reste sur votre Mac avec un modèle local. En automatique, il part à chaque pause.' }
+      buildText: 'Clonez le dépôt et suivez les étapes de compilation.', downloadNote: 'Demande macOS 26 sur Apple silicon et Claude Code, installé et connecté. Votre texte est envoyé à Anthropic par Claude Code, avec votre compte connecté, et compte dans son abonnement ou sa facturation. En automatique, il part à chaque pause.' }
   }
 };
