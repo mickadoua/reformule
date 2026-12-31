@@ -1,0 +1,55 @@
+name: Essai
+on:
+  push:
+    branches: [essai/ci-fournisseurs]
+permissions:
+  contents: write
+jobs:
+  essai:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [xcode-27, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Outils
+        run: sw_vers; sysctl -n hw.memsize machdep.cpu.brand_string; ls /Library/Developer/CommandLineTools/SDKs || true; swiftc --version
+      - name: Build avec les Command Line Tools
+        run: |
+          [ -d /Library/Developer/CommandLineTools/usr/bin ] && sudo xcode-select -s /Library/Developer/CommandLineTools
+          xcode-select -p
+          ./build.sh
+          mkdir -p build/essai && swiftc -target arm64-apple-macosx26.0 $(ls Sources/*.swift | grep -v main.swift) essai/main.swift -o build/essai/essai
+      - name: Tests
+        run: |
+          python3 essai/faux.py & sleep 1
+          build/essai/essai unit
+      - name: Ollama
+        run: |
+          brew install ollama 2>&1 | tail -2
+          OLLAMA_HOST=0.0.0.0 nohup ollama serve > ollama.log 2>&1 &
+          sleep 5; ollama --version
+          for m in qwen3.5:4b gemma3:4b; do ollama pull $m > /dev/null 2>&1; done; ollama list
+          essai/essai.sh ollama qwen3.5:4b
+          essai/essai.sh ollama gemma3:4b
+          echo "== par adresse IP"; essai/essai.sh ollama gemma3:4b "http://$(ipconfig getifaddr en0):11434/v1" | head -5
+          echo "== sans NSAllowsLocalNetworking"
+          cp -R build/Reformule.app build/Sans.app; plutil -remove NSAppTransportSecurity build/Sans.app/Contents/Info.plist; codesign --force --sign - build/Sans.app
+          APP=build/Sans.app essai/essai.sh ollama gemma3:4b | head -5
+          APP=build/Sans.app essai/essai.sh ollama gemma3:4b "http://$(ipconfig getifaddr en0):11434/v1" | head -5
+          echo "== modèle absent"; essai/essai.sh ollama absent:1b | head -5
+          grep -i -e error -e truncat ollama.log | head
+      - name: Captures
+        if: always()
+        run: |
+          mkdir -p captures
+          defaults write essai ollamaModel qwen3.5:4b
+          for p in claude ollama openai custom; do build/essai/essai shot $p 1 "captures/$p.png"; done
+          ls -la captures
+      - name: Publier les captures
+        if: always() && matrix.os == 'xcode-27'
+        run: |
+          git config user.name essai; git config user.email essai@users.noreply.github.com
+          git checkout --orphan essai/captures; git rm -rq --cached . ; git add -f captures; git commit -qm captures; git push -f origin essai/captures
