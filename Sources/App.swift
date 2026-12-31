@@ -295,7 +295,7 @@ final class ActionItem: NSMenuItem {
         let interrupted = { self.keystrokes != count || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != id }
         do {
             var doc = text.document(lines)
-            _ = try await rewriteBlocks(&doc, Options(model: Settings.model, effort: Settings.effort, mode: .proofread))
+            _ = try await rewriteBlocks(&doc, Options(engine: Settings.engine, mode: .proofread))
             guard !interrupted(), field.value == text.value else { return }
             let edits = text.edits(lines, doc).edits
             guard !edits.isEmpty else {
@@ -364,7 +364,7 @@ final class ActionItem: NSMenuItem {
         serve(pasteboard, .proofread, error)
     }
 
-    // A service must fill the pasteboard before returning, so the main run loop is spun until Claude answers.
+    // A service must fill the pasteboard before returning, so the main run loop is spun until the model answers.
     func serve(_ pasteboard: NSPasteboard, _ mode: Mode, _ error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard !busy else {
             error.pointee = "Une correction est déjà en cours"
@@ -372,7 +372,7 @@ final class ActionItem: NSMenuItem {
         }
         busy = true
         hud.show("Reformulation…", busy: true)
-        let options = Options(model: Settings.model, effort: Settings.effort, mode: mode)
+        let options = Options(engine: Settings.engine, mode: mode)
         serviceResult = nil
         Task {
             do {

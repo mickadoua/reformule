@@ -125,26 +125,34 @@ struct GeneralPane: View {
 }
 
 struct CorrectionPane: View {
+    @AppStorage("provider") private var provider: Provider = .claude
     @AppStorage("model") private var model: Model = .opus
     @AppStorage("effort") private var effort: Effort = .low
     @AppStorage("mode") private var mode: Mode = .rewrite
 
     var body: some View {
         Form {
-            Section("Modèle") {
-                Picker(selection: $model) {
-                    ForEach(Model.allCases, id: \.self) { Text($0.label) }
-                } label: {
+            Section {
+                Picker("Fournisseur", selection: $provider) {
+                    ForEach(Provider.allCases, id: \.self) { Text($0.label) }
+                }
+            }
+            if provider == .claude {
+                Section {
+                    Picker(selection: $model) {
+                        ForEach(Model.allCases, id: \.self) { Text($0.label) }
+                    } label: {
+                        Text("Modèle")
+                        Text("Dernière version de chaque modèle, via Claude Code")
+                    }
+                    EffortPicker(effort: $effort, choices: Effort.claude)
+                } header: {
                     Text("Modèle")
-                    Text("Dernière version de chaque modèle, via Claude Code")
+                } footer: {
+                    Text(Engine.claude(model, effort).destination).font(.callout).foregroundStyle(.secondary)
                 }
-                Picker(selection: $effort) {
-                    ForEach(Effort.allCases, id: \.self) { Text($0.label) }
-                } label: {
-                    Text("Effort")
-                    Text("Plus d'effort, plus de réflexion et d'attente")
-                }
-                .pickerStyle(.segmented)
+            } else {
+                ServerSection(provider).id(provider)
             }
             Section {
                 Picker("Mode", selection: $mode) {
@@ -164,6 +172,124 @@ struct CorrectionPane: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+struct EffortPicker: View {
+    @Binding var effort: Effort
+    let choices: [Effort]
+
+    var body: some View {
+        Picker(selection: $effort) {
+            ForEach(choices, id: \.self) { Text($0.label) }
+        } label: {
+            Text("Effort")
+            Text("Plus d'effort, plus de réflexion et d'attente")
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+struct ServerSection: View {
+    let provider: Provider
+    @AppStorage private var address: String
+    @AppStorage private var model: String
+    @AppStorage private var effort: Effort
+    @StateObject private var hasKey: Box<Bool>
+    @StateObject private var key = Box("")
+    @StateObject private var models = Box<[String]>([])
+    @StateObject private var status = Box("")
+    @StateObject private var trial = Box("Corrige une phrase pour vérifier les réglages")
+    @StateObject private var trying = Box(false)
+
+    init(_ provider: Provider) {
+        self.provider = provider
+        _address = AppStorage(wrappedValue: provider.address, provider.rawValue + "Address")
+        _model = AppStorage(wrappedValue: "", provider.rawValue + "Model")
+        _effort = AppStorage(wrappedValue: provider.effort, provider.rawValue + "Effort")
+        _hasKey = StateObject(wrappedValue: Box(provider.usesKey && Keychain.hasKey(for: provider)))
+    }
+
+    var body: some View {
+        Section {
+            if provider.hasOwnAddress {
+                TextField("Adresse", text: $address, prompt: Text(verbatim: "http://localhost:8080/v1"))
+            }
+            if provider.usesKey {
+                LabeledContent("Clé API") {
+                    if hasKey.value {
+                        Text("Dans le trousseau")
+                        Button("Retirer") { save(nil) }
+                    } else {
+                        SecureField("Clé API", text: $key.value, prompt: Text("Colle ta clé")).labelsHidden()
+                        Button("Enregistrer") { save(key.value) }.disabled(key.value.isEmpty)
+                    }
+                }
+            }
+            LabeledContent {
+                TextField("Modèle", text: $model, prompt: Text("Nom du modèle")).labelsHidden()
+                Menu("Choisir") {
+                    ForEach(models.value, id: \.self) { name in Button(name) { model = name } }
+                }
+                .fixedSize()
+                .disabled(models.value.isEmpty)
+            } label: {
+                Text("Modèle")
+                Text(status.value)
+            }
+            EffortPicker(effort: $effort, choices: Effort.allCases)
+            LabeledContent {
+                Button("Essayer") { Task { await test() } }.disabled(trying.value || model.isEmpty)
+            } label: {
+                Text("Essai")
+                Text(trial.value)
+            }
+        } header: {
+            Text("Modèle")
+        } footer: {
+            Text(Settings.server(provider).destination).font(.callout).foregroundStyle(.secondary)
+        }
+        .task(id: "\(address) \(hasKey.value)") {
+            // The address changes at every key typed.
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { await loadModels() }
+        }
+    }
+
+    func save(_ value: String?) {
+        do {
+            try Keychain.save(value?.trimmingCharacters(in: .whitespacesAndNewlines), for: provider)
+        } catch {
+            status.value = error.localizedDescription
+        }
+        key.value = ""
+        hasKey.value = Keychain.hasKey(for: provider)
+    }
+
+    func loadModels() async {
+        models.value = []
+        guard !address.isEmpty else { return status.value = "Indique l'adresse du serveur" }
+        guard hasKey.value || !provider.usesKey || provider == .custom else { return status.value = "Enregistre ta clé pour voir la liste" }
+        do {
+            models.value = try await Settings.server(provider).models()
+            status.value = models.value.count == 1 ? "1 modèle disponible" : "\(models.value.count) modèles disponibles"
+        } catch is CancellationError {
+        } catch {
+            status.value = error.localizedDescription
+        }
+    }
+
+    func test() async {
+        trying.value = true
+        trial.value = "En cours…"
+        let start = Date.now
+        do {
+            let result = try await Settings.server(provider).generate(["Je vous envoi les document demain matin."], .proofread)
+            trial.value = "« \(result[0]) » en \(Date.now.timeIntervalSince(start).formatted(.number.precision(.fractionLength(1)))) s"
+        } catch {
+            trial.value = error.localizedDescription
+        }
+        trying.value = false
     }
 }
 
@@ -198,7 +324,7 @@ struct AutomaticPane: View {
             } header: {
                 Text("Programmes")
             } footer: {
-                Text("Dans ces programmes, les fautes sont corrigées sur place quand tu arrêtes d'écrire, sans reformuler. Une carte montre les changements juste avant ; Échap les annule. À chaque pause, les lignes nouvelles ou modifiées sont envoyées à Claude.")
+                Text("Dans ces programmes, les fautes sont corrigées sur place quand tu arrêtes d'écrire, sans reformuler. Une carte montre les changements juste avant ; Échap les annule. À chaque pause, les lignes nouvelles ou modifiées sont envoyées au modèle choisi dans Correction.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Déclenchement") {
@@ -271,7 +397,7 @@ struct AboutPane: View {
                 .padding(.vertical, 8)
             }
             Section("Confidentialité") {
-                Text("Le texte est envoyé à Anthropic par Claude Code, avec le compte connecté, et décompté sur son abonnement ou sa facturation.")
+                Text(Settings.engine.destination)
             }
             Section {
                 Link("Code source", destination: URL(string: "https://github.com/mickadoua/reformule")!)

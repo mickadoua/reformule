@@ -14,10 +14,14 @@ enum Model: String, CaseIterable {
 }
 
 enum Effort: String, CaseIterable {
-    case low, medium, high
+    case off = "none", low, medium, high
+
+    // Claude Code has no level without thinking.
+    static let claude: [Effort] = [.low, .medium, .high]
 
     var label: String {
         switch self {
+        case .off: "Aucun"
         case .low: "Faible"
         case .medium: "Moyen"
         case .high: "Élevé"
@@ -42,14 +46,38 @@ enum Mode: String, CaseIterable {
     }
 }
 
+enum Engine {
+    case claude(Model, Effort)
+    case server(Server)
+
+    var destination: String {
+        switch self {
+        case .claude: "Le texte est envoyé à Anthropic par Claude Code, avec le compte connecté, et décompté sur son abonnement ou sa facturation."
+        case .server(let server): server.destination
+        }
+    }
+}
+
 struct Options {
-    let model: Model
-    let effort: Effort
+    let engine: Engine
     let mode: Mode
 }
 
 @MainActor enum Settings {
     static let defaults = UserDefaults.standard
+
+    static var provider: Provider {
+        get { defaults.string(forKey: "provider").flatMap(Provider.init) ?? .claude }
+        set { defaults.set(newValue.rawValue, forKey: "provider") }
+    }
+
+    static func server(_ provider: Provider) -> Server {
+        let text = { (key: String) in defaults.string(forKey: provider.rawValue + key)?.trimmingCharacters(in: .whitespaces) ?? "" }
+        let address = text("Address")
+        return Server(provider: provider, address: address.isEmpty ? provider.address : address, model: text("Model"), effort: Effort(rawValue: text("Effort")) ?? provider.effort)
+    }
+
+    static var engine: Engine { provider == .claude ? .claude(model, effort) : .server(server(provider)) }
 
     static var model: Model {
         get { defaults.string(forKey: "model").flatMap(Model.init) ?? .opus }
@@ -86,5 +114,5 @@ struct Options {
         set { defaults.set(newValue, forKey: "autoNotice") }
     }
 
-    static var options: Options { Options(model: model, effort: effort, mode: mode) }
+    static var options: Options { Options(engine: engine, mode: mode) }
 }
