@@ -80,7 +80,7 @@ struct Server {
         if provider == .custom { return "Le texte est envoyé au serveur ouvert sur ce Mac." }
         // Ollama runs these models on its own servers, behind the local address.
         if provider == .ollama, model.hasSuffix("cloud") { return "Modèle en ligne d'Ollama : le texte est envoyé à ollama.com." }
-        return "Le texte est traité sur ce Mac par \(provider.name)."
+        return "Le texte est envoyé à \(provider.name), sur ce Mac."
     }
 
     func send(_ path: String, _ body: [String: Any]? = nil) async throws -> (status: Int, json: [String: Any]) {
@@ -160,8 +160,9 @@ struct Server {
         guard reply.status == 200 else { throw Failure(problem(reply)) }
         let content = ((reply.json["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"]
         let text = content as? String ?? (content as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined() ?? ""
-        guard let result = numberedBlocks(text, blocks.count) else { throw Failure("Réponse inutilisable de \(model)") }
-        return result
+        guard let results = numberedBlocks(text, blocks.count) else { throw Failure("Réponse inutilisable de \(model)") }
+        // Small Mistral models put their corrections in bold, whatever the instructions say.
+        return zip(blocks, results).map { block, result in block.contains("*") ? result : result.replacing("*", with: "") }
     }
 }
 
