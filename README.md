@@ -2,7 +2,7 @@
 
 Corrects and rephrases the text of the focused field, in any macOS app, without losing its formatting.
 
-[Website (in French)](https://reformule.dm-consulting.tech/) · [Project page on dm-consulting.tech](https://www.dm-consulting.tech/en/open-source/reformule) · [Apache-2.0](LICENSE)
+[Website](https://reformule.dm-consulting.tech/en/) · [Project page on dm-consulting.tech](https://www.dm-consulting.tech/en/open-source/reformule) · [Apache-2.0](LICENSE)
 
 <p>
   <img src="docs/carte-clair.png" width="48%" alt="Correction card next to the text">
