@@ -67,8 +67,10 @@ func outcome<T>(_ body: () async throws -> T) async -> String { do { return "\(t
     tables(window.contentView!).first?.selectRowIndexes([row], byExtendingSelection: false)
     try? await Task.sleep(for: .seconds(4))
     if provider == "ollama" {
-        print("bouton Essayer", find(window, "Essayer")?.accessibilityPerformPress() as Any)
-        try? await Task.sleep(for: .seconds(3))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: 654, y: 640 - 307), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(event, atStart: false) }
+        }
+        try? await Task.sleep(for: .seconds(20))
     }
     let capture = Process()
     capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")

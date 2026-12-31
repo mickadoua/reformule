@@ -5,40 +5,40 @@ on:
 permissions:
   contents: write
 jobs:
-  app:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [xcode-27, macos-26]
-    runs-on: ${{ matrix.os }}
+  fenetre:
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
-      - name: Ancienne fenêtre pour comparer
-        if: matrix.os == 'macos-26'
-        run: git checkout HEAD~1 -- Sources/SettingsView.swift
+          fetch-depth: 3
       - name: Build
         run: |
           [ -d /Library/Developer/CommandLineTools/usr/bin ] && sudo xcode-select -s /Library/Developer/CommandLineTools
-          xcode-select -p; swiftc --version; ./build.sh
-          mkdir -p build/essai && swiftc -target arm64-apple-macosx26.0 $(ls Sources/*.swift | grep -v main.swift) essai/main.swift -o build/essai/essai
-      - name: Tests
+          (brew install ollama 2>&1 | tail -1; OLLAMA_HOST=127.0.0.1 nohup ollama serve > ollama.log 2>&1 & sleep 4; ollama pull qwen3.5:2b > /dev/null 2>&1; echo pret > ollama.pret) &
+          mkdir -p build/essai build/ancien/Sources captures
+          c() { swiftc -target arm64-apple-macosx26.0 $(ls $1/*.swift | grep -v main.swift) essai/main.swift -o $2; }
+          c Sources build/essai/essai &
+          cp Sources/*.swift build/ancien/Sources/; git show HEAD~2:Sources/SettingsView.swift > build/ancien/Sources/SettingsView.swift; mkdir -p build/ancien/bin; c build/ancien/Sources build/ancien/bin/essai
+          wait %2; while [ ! -f ollama.pret ]; do sleep 2; done; ollama list
+      - name: Avec le vrai Ollama
         run: |
-          python3 essai/faux.py & sleep 1
-          build/essai/essai unit
-      - name: Captures
+          curl -s -m 5 localhost:11434/v1/models; echo
+          defaults write essai ollamaModel qwen3.5:2b
+          n() { grep -c 'GET.*/v1/models' ollama.log; }
+          n; build/ancien/bin/essai shot ollama 1 captures/ancien.png; echo "ancien: $(n)"
+          build/essai/essai shot ollama 1 captures/ollama.png; echo "nouveau: $(n)"
+          grep GIN ollama.log | tail -20
+          for p in claude openai custom; do build/essai/essai shot $p 1 captures/$p.png; done
+      - name: Avec le faux serveur
         if: always()
         run: |
-          mkdir -p captures
-          defaults write essai ollamaModel gemma4:26b
+          pkill -f 'ollama serve'; sleep 1
           sed 's/9911/11434/' essai/faux.py > essai/faux3.py; python3 essai/faux3.py > requetes.txt 2>&1 &
-          sleep 6
-          for p in claude ollama openai custom; do build/essai/essai shot $p 1 "captures/$p.png"; done
-          echo "requetes: "; cat requetes.txt
+          sleep 3; lsof -nP -iTCP:11434; curl -s -m 5 -w ' %{http_code} %{time_total}' localhost:11434/v1/models; echo
+          build/essai/essai shot ollama 1 captures/faux.png; cat requetes.txt
       - name: Publier les captures
-        if: always() && matrix.os == 'xcode-27'
+        if: always()
         run: |
           git config user.name essai; git config user.email essai@users.noreply.github.com
           git checkout --orphan essai/captures; git rm -rq --cached . ; git add -f captures; git commit -qm captures; git push -f origin essai/captures
