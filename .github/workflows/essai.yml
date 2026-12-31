@@ -5,47 +5,38 @@ on:
 permissions:
   contents: write
 jobs:
-  essai:
+  app:
     strategy:
       fail-fast: false
       matrix:
         os: [xcode-27, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Outils
-        run: sw_vers; sysctl -n hw.memsize machdep.cpu.brand_string; ls /Library/Developer/CommandLineTools/SDKs || true; swiftc --version
-      - name: Build avec les Command Line Tools
+      - name: Build
         run: |
           [ -d /Library/Developer/CommandLineTools/usr/bin ] && sudo xcode-select -s /Library/Developer/CommandLineTools
-          xcode-select -p
-          ./build.sh
+          xcode-select -p; swiftc --version; ./build.sh
           mkdir -p build/essai && swiftc -target arm64-apple-macosx26.0 $(ls Sources/*.swift | grep -v main.swift) essai/main.swift -o build/essai/essai
       - name: Tests
         run: |
           python3 essai/faux.py & sleep 1
           build/essai/essai unit
-      - name: Ollama
-        run: |
-          brew install ollama 2>&1 | tail -2
-          OLLAMA_HOST=0.0.0.0 nohup ollama serve > ollama.log 2>&1 &
-          sleep 5; ollama --version
-          for m in qwen3.5:4b gemma3:4b; do ollama pull $m > /dev/null 2>&1; done; ollama list
-          essai/essai.sh ollama qwen3.5:4b
-          essai/essai.sh ollama gemma3:4b
-          echo "== par adresse IP"; essai/essai.sh ollama gemma3:4b "http://$(ipconfig getifaddr en0):11434/v1" | head -5
-          echo "== sans NSAllowsLocalNetworking"
-          cp -R build/Reformule.app build/Sans.app; plutil -remove NSAppTransportSecurity build/Sans.app/Contents/Info.plist; codesign --force --sign - build/Sans.app
-          APP=build/Sans.app essai/essai.sh ollama gemma3:4b | head -5
-          APP=build/Sans.app essai/essai.sh ollama gemma3:4b "http://$(ipconfig getifaddr en0):11434/v1" | head -5
-          echo "== modèle absent"; essai/essai.sh ollama absent:1b | head -5
-          grep -i -e error -e truncat ollama.log | head
       - name: Captures
         if: always()
         run: |
           mkdir -p captures
-          defaults write essai ollamaModel qwen3.5:4b
+          defaults write essai ollamaModel gemma4:26b
+          python3 - <<'PY' &
+          import json
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          class H(BaseHTTPRequestHandler):
+              def do_GET(s):
+                  d=json.dumps({"data":[{"id":"gemma4:26b"},{"id":"qwen3.5:4b"},{"id":"mistral-small3.2:24b"}]}).encode(); s.send_response(200); s.send_header("content-length",str(len(d))); s.end_headers(); s.wfile.write(d)
+          HTTPServer(("127.0.0.1",11434),H).serve_forever()
+          PY
+          sleep 1
           for p in claude ollama openai custom; do build/essai/essai shot $p 1 "captures/$p.png"; done
           ls -la captures
       - name: Publier les captures
@@ -53,3 +44,47 @@ jobs:
         run: |
           git config user.name essai; git config user.email essai@users.noreply.github.com
           git checkout --orphan essai/captures; git rm -rq --cached . ; git add -f captures; git commit -qm captures; git push -f origin essai/captures
+  ollama:
+    strategy:
+      fail-fast: false
+      matrix:
+        modele: ["qwen3.5:2b", "gemma3:4b"]
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./build.sh
+      - run: |
+          brew install ollama 2>&1 | tail -1
+          OLLAMA_HOST=0.0.0.0 nohup ollama serve > ollama.log 2>&1 &
+          sleep 4; ollama --version; time ollama pull ${{ matrix.modele }} > /dev/null 2>&1; ollama list
+      - name: Correction par l'app
+        run: N="1 2" essai/essai.sh ollama ${{ matrix.modele }}
+      - name: ATS et modèle absent
+        run: |
+          cp essai/court.txt essai/texte.txt
+          IP=$(ipconfig getifaddr en0)
+          echo "== IP"; essai/essai.sh ollama ${{ matrix.modele }} "http://$IP:11434/v1"
+          cp -R build/Reformule.app build/Sans.app; plutil -remove NSAppTransportSecurity build/Sans.app/Contents/Info.plist; codesign --force --sign - build/Sans.app
+          echo "== sans ATS local"; APP=build/Sans.app essai/essai.sh ollama ${{ matrix.modele }}
+          echo "== sans ATS, IP"; APP=build/Sans.app essai/essai.sh ollama ${{ matrix.modele }} "http://$IP:11434/v1"
+          echo "== absent"; essai/essai.sh ollama absent:1b
+      - if: always()
+        run: tail -30 ollama.log
+  lmstudio:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./build.sh
+      - run: |
+          curl -fsSL https://lmstudio.ai/install.sh | bash 2>&1 | tail -5
+          export PATH="$HOME/.lmstudio/bin:$PATH"
+          lms --help | head -30; lms daemon up || true
+          lms get https://huggingface.co/lmstudio-community/gemma-3-4b-it-GGUF --yes 2>&1 | tail -3 || true
+          lms ls || true; lms server start || true
+          curl -s localhost:1234/v1/models
+      - name: Correction par l'app
+        run: |
+          M=$(curl -s localhost:1234/v1/models | python3 -c 'import json,sys; print([m["id"] for m in json.load(sys.stdin)["data"] if "embed" not in m["id"]][0])')
+          N="1 2" essai/essai.sh lmstudio "$M"
