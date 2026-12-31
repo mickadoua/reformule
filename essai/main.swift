@@ -48,6 +48,13 @@ func outcome<T>(_ body: () async throws -> T) async -> String { do { return "\(t
 
 @MainActor func tables(_ view: NSView) -> [NSTableView] { (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables) }
 
+@MainActor func find(_ element: Any, _ label: String) -> NSAccessibilityProtocol? {
+    guard let element = element as? NSAccessibilityProtocol else { return nil }
+    if element.accessibilityLabel() == label || element.accessibilityTitle() == label, element.accessibilityRole() == .button { return element }
+    for child in element.accessibilityChildren() ?? [] { if let found = find(child, label) { return found } }
+    return nil
+}
+
 @MainActor func shot(_ provider: String, _ row: Int, _ path: String) async {
     UserDefaults.standard.set(provider, forKey: "provider")
     app = App()
@@ -59,6 +66,10 @@ func outcome<T>(_ body: () async throws -> T) async -> String { do { return "\(t
     try? await Task.sleep(for: .seconds(1))
     tables(window.contentView!).first?.selectRowIndexes([row], byExtendingSelection: false)
     try? await Task.sleep(for: .seconds(4))
+    if provider == "ollama" {
+        print("bouton Essayer", find(window, "Essayer")?.accessibilityPerformPress() as Any)
+        try? await Task.sleep(for: .seconds(3))
+    }
     let capture = Process()
     capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", path]

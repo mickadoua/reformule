@@ -237,6 +237,12 @@ struct ServerSection: View {
                 Text("Modèle")
                 Text(status.value)
             }
+            // On one row only: a modifier on the section would run once per row.
+            .task(id: "\(address) \(hasKey.value)") {
+                // The address changes at every key typed.
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { await loadModels() }
+            }
             EffortPicker(effort: $effort, choices: Effort.allCases)
             LabeledContent {
                 Button("Essayer") { Task { await test() } }.disabled(trying.value || model.isEmpty)
@@ -248,11 +254,6 @@ struct ServerSection: View {
             Text("Modèle")
         } footer: {
             Text(Settings.server(provider).destination).font(.callout).foregroundStyle(.secondary)
-        }
-        .task(id: "\(address) \(hasKey.value)") {
-            // The address changes at every key typed.
-            try? await Task.sleep(for: .milliseconds(400))
-            if !Task.isCancelled { await loadModels() }
         }
     }
 

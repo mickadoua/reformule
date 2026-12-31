@@ -5,9 +5,11 @@ class H(BaseHTTPRequestHandler):
     def out(self,status,obj,raw=False):
         data=(obj if raw else json.dumps(obj)).encode()
         self.send_response(status); self.send_header("content-length",str(len(data))); self.end_headers(); self.wfile.write(data)
-    def do_GET(self): self.out(200,{"data":[{"id":"models/gemini-x"},{"id":"b10"},{"id":"b9"}]})
+    def do_GET(self):
+        print("GET",self.path,flush=True)
+        self.out(200,{"data":[{"id":"models/gemini-x"},{"id":"b10"},{"id":"b9"}]})
     def do_POST(self):
-        kind=self.path.split("/")[1]; b=json.loads(self.rfile.read(int(self.headers["content-length"])))
+        kind=self.path.split("/")[1]; print("POST",self.path,flush=True); b=json.loads(self.rfile.read(int(self.headers["content-length"])))
         if kind=="lent": time.sleep(20)
         if kind=="refus": return self.out(401,{"error":{"message":"Incorrect API key"}})
         if kind=="html": return self.out(502,"<html>bad</html>",True)

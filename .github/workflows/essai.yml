@@ -14,6 +14,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Ancienne fenêtre pour comparer
+        if: matrix.os == 'macos-26'
+        run: git checkout HEAD~1 -- Sources/SettingsView.swift
       - name: Build
         run: |
           [ -d /Library/Developer/CommandLineTools/usr/bin ] && sudo xcode-select -s /Library/Developer/CommandLineTools
@@ -28,17 +33,10 @@ jobs:
         run: |
           mkdir -p captures
           defaults write essai ollamaModel gemma4:26b
-          python3 - <<'PY' &
-          import json
-          from http.server import BaseHTTPRequestHandler, HTTPServer
-          class H(BaseHTTPRequestHandler):
-              def do_GET(s):
-                  d=json.dumps({"data":[{"id":"gemma4:26b"},{"id":"qwen3.5:4b"},{"id":"mistral-small3.2:24b"}]}).encode(); s.send_response(200); s.send_header("content-length",str(len(d))); s.end_headers(); s.wfile.write(d)
-          HTTPServer(("127.0.0.1",11434),H).serve_forever()
-          PY
-          sleep 1
+          sed 's/9911/11434/' essai/faux.py > essai/faux3.py; python3 essai/faux3.py > requetes.txt 2>&1 &
+          sleep 6
           for p in claude ollama openai custom; do build/essai/essai shot $p 1 "captures/$p.png"; done
-          ls -la captures
+          echo "requetes: "; cat requetes.txt
       - name: Publier les captures
         if: always() && matrix.os == 'xcode-27'
         run: |
