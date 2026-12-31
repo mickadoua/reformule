@@ -76,6 +76,7 @@ struct Server {
     var isLocal: Bool { ["localhost", "127.0.0.1", "::1"].contains(host) }
 
     var destination: String {
+        if address.isEmpty { return "Aucun serveur choisi." }
         guard isLocal else { return "Le texte est envoyé à \(host)." }
         if provider == .custom { return "Le texte est envoyé au serveur ouvert sur ce Mac." }
         // Ollama runs these models on its own servers, behind the local address.

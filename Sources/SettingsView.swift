@@ -132,7 +132,7 @@ struct CorrectionPane: View {
 
     var body: some View {
         Form {
-            Section("Fournisseur") {
+            Section {
                 Picker("Fournisseur", selection: $provider) {
                     ForEach(Provider.allCases, id: \.self) { Text($0.label) }
                 }
@@ -213,7 +213,7 @@ struct ServerSection: View {
     var body: some View {
         Section {
             if provider.hasOwnAddress {
-                TextField("Adresse", text: $address, prompt: Text("http://localhost:8080/v1"))
+                TextField("Adresse", text: $address, prompt: Text(verbatim: "http://localhost:8080/v1"))
             }
             if provider.usesKey {
                 LabeledContent("Clé API") {
