@@ -2,11 +2,11 @@
 
 Corrects and rephrases the text of the focused field, in any macOS app, without losing its formatting.
 
-[Website](https://mickadoua.github.io/reformule/) · [Project page on dm-consulting.tech](https://www.dm-consulting.tech/en/open-source/reformule) · [Apache-2.0](LICENSE)
+[Website (in French)](https://reformule.dm-consulting.tech/) · [Project page on dm-consulting.tech](https://www.dm-consulting.tech/en/open-source/reformule) · [Apache-2.0](LICENSE)
 
 <p>
-  <img src="site/carte-clair.png" width="48%" alt="Correction card next to the text">
-  <img src="site/carte-automatique.png" width="48%" alt="Automatic correction card with its countdown">
+  <img src="docs/carte-clair.png" width="48%" alt="Correction card next to the text">
+  <img src="docs/carte-automatique.png" width="48%" alt="Automatic correction card with its countdown">
 </p>
 
 <sub>The app interface is in French for now. Text is corrected in its own language and never translated.</sub>
