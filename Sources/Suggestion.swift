@@ -48,6 +48,7 @@ func diff(_ before: String, _ after: String) -> (text: AttributedString, changes
     enum Phase { case loading, ready(text: AttributedString, changes: Int, height: CGFloat, note: String?) }
 
     @Published var phase = Phase.loading
+    @Published var countdown: Int?
     var decide: @MainActor (Bool) -> Void = { _ in }
 }
 
@@ -64,7 +65,8 @@ struct SuggestionView: View {
                 Text("Reformule").font(.headline)
                 Spacer()
                 if case .ready(_, let changes, _, _) = model.phase {
-                    Text(changes == 1 ? "1 modification" : "\(changes) modifications").font(.caption).foregroundStyle(.secondary)
+                    let count = changes == 1 ? "1 modification" : "\(changes) modifications"
+                    Text(model.countdown.map { "\(count) dans \($0) s" } ?? count).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             switch model.phase {
@@ -85,7 +87,7 @@ struct SuggestionView: View {
                     Spacer()
                     Button { model.decide(false) } label: { Text("Ignorer  ⎋").padding(.horizontal, 4) }
                         .buttonStyle(.bordered)
-                    Button { model.decide(true) } label: { Text("Remplacer  ⏎").padding(.horizontal, 4) }
+                    Button { model.decide(true) } label: { Text(model.countdown == nil ? "Remplacer  ⏎" : "Corriger maintenant").padding(.horizontal, 4) }
                         .buttonStyle(.borderedProminent)
                         .tint(.indigo)
                 }
@@ -114,6 +116,8 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     let panel = CardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     var anchor = NSRect.zero
     var cancelled = false
+    var choice: Bool?
+    var onCancel: @MainActor () -> Void = {}
     var continuation: CheckedContinuation<Bool, Never>?
     var mouseMonitor: Any?
     var appObserver: NSObjectProtocol?
@@ -138,6 +142,8 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     func show(at anchor: NSRect) {
         self.anchor = anchor
         cancelled = false
+        choice = nil
+        model.countdown = nil
         model.phase = .loading
         place()
         panel.orderFrontRegardless()
@@ -150,6 +156,11 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
     }
 
     func ask(_ text: AttributedString, changes: Int, note: String?) async -> Bool {
+        present(text, changes: changes, note: note)
+        return await withCheckedContinuation { continuation = $0 }
+    }
+
+    func present(_ text: AttributedString, changes: Int, note: String?) {
         let height = NSAttributedString(string: String(text.characters), attributes: [.font: SuggestionView.font, .paragraphStyle: {
             let style = NSMutableParagraphStyle()
             style.lineSpacing = 3
@@ -157,11 +168,13 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
         }()]).boundingRect(with: NSSize(width: SuggestionView.width - 32, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height
         model.phase = .ready(text: text, changes: changes, height: ceil(height) + 4, note: note)
         place()
-        return await withCheckedContinuation { continuation = $0 }
     }
 
     func resolve(_ accepted: Bool) {
-        guard let continuation else { return }
+        guard let continuation else {
+            choice = accepted
+            return
+        }
         self.continuation = nil
         close()
         continuation.resume(returning: accepted)
@@ -171,6 +184,7 @@ final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
         if continuation != nil { return resolve(false) }
         cancelled = true
         close()
+        onCancel()
     }
 
     func close() {

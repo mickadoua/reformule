@@ -25,7 +25,14 @@ final class ActionItem: NSMenuItem {
     @Published var recording = false
     @Published var recordingProblem: String?
     var recorder: Any?
+    @Published var autoApps = Settings.autoApps { didSet { Settings.autoApps = autoApps } }
     var busy = false
+    var keystrokes = 0
+    var autoRunning = false
+    var announcing = false
+    var autoTask: Task<Void, Never>?
+    var runTask: Task<Void, Never>?
+    var checkedLines = Set<String>()
     var serviceResult: Result<Int, any Error>?
 
     lazy var settingsWindow: NSWindow = {
@@ -45,6 +52,7 @@ final class ActionItem: NSMenuItem {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = icon(busy: false)
         NSApp.servicesProvider = self
+        card.onCancel = { [unowned self] in runTask?.cancel() }
         NSUpdateDynamicServices()
         AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         if !installKeyTap() {
@@ -126,7 +134,7 @@ final class ActionItem: NSMenuItem {
     }
 
     func handle(_ event: CGEvent) -> Bool {
-        if card.isOpen {
+        if card.isOpen, !announcing {
             let code = event.getIntegerValueField(.keyboardEventKeycode)
             if card.isReady, code == Int64(kVK_Return) || code == Int64(kVK_ANSI_KeypadEnter), event.flags.isDisjoint(with: HotKey.modifierMask) {
                 card.resolve(true)
@@ -135,12 +143,25 @@ final class ActionItem: NSMenuItem {
             card.dismiss()
             return code == Int64(kVK_Escape) || hotKey.matches(event)
         }
-        guard !recording, hotKey.matches(event) else { return false }
-        if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { Task { await run() } }
+        if announcing, event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Escape) {
+            card.resolve(false)
+            return true
+        }
+        guard !recording, hotKey.matches(event) else {
+            keystrokes += 1
+            scheduleAuto()
+            return false
+        }
+        autoTask?.cancel()
+        if event.getIntegerValueField(.keyboardEventAutorepeat) == 0, !busy || autoRunning { runTask = Task { await run() } }
         return true
     }
 
     func run() async {
+        if autoRunning {
+            keystrokes += 1
+            while autoRunning { try? await Task.sleep(for: .milliseconds(20)) }
+        }
         guard !busy else { return }
         guard AXIsProcessTrusted() else { return report("Autoriser Reformule dans Réglages > Confidentialité et sécurité > Accessibilité") }
         busy = true
@@ -160,6 +181,14 @@ final class ActionItem: NSMenuItem {
         var problem: String?
         do {
             try await waitForModifiersRelease()
+            if let target = try await editableTarget() {
+                outcome = try await correctInPlace(target)
+                card.close()
+                report(outcome, beep: false)
+                statusItem.button?.image = icon(busy: false)
+                busy = false
+                return
+            }
             var count = pasteboard.changeCount
             try press("c")
             let hadSelection = try await copied(pasteboard, since: count, within: 15)
@@ -192,13 +221,125 @@ final class ActionItem: NSMenuItem {
                 }
             }
         } catch {
-            problem = error.localizedDescription
+            if card.cancelled, error is CancellationError { outcome = "Annulé" } else { problem = error.localizedDescription }
         }
         card.close()
         restore()
         if let problem { finish(problem) } else { report(outcome, beep: false) }
         statusItem.button?.image = icon(busy: false)
         busy = false
+    }
+
+    func editableTarget() async throws -> Target? {
+        guard let app = NSWorkspace.shared.frontmostApplication, let field = Field.focused(in: app) else { return nil }
+        let text = field.read()
+        var scope = NSRange(location: 0, length: text.value.utf16.count)
+        if let selection = field.selection, selection.length > 0 {
+            guard let range = text.range(ofSelection: field.selectedText) else { return nil }
+            scope = range
+        }
+        let lines = text.lines.filter { NSIntersectionRange($0, scope).length > 0 }
+        guard !lines.isEmpty, try await field.supportsEditing(text) else {
+            return nil
+        }
+        return Target(field: field, text: text, scope: scope, lines: lines)
+    }
+
+    func correctInPlace(_ target: Target) async throws -> String {
+        card.show(at: selectionAnchor())
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var doc = target.text.document(target.lines)
+        let failures = try await rewriteBlocks(&doc, Settings.options)
+        if card.cancelled { return "Annulé" }
+        let (found, skipped) = target.text.edits(target.lines, doc)
+        let edits = found.filter { NSIntersectionRange($0.range, target.scope).length == $0.range.length }
+        guard !edits.isEmpty else {
+            hud.show("Rien à corriger", busy: false)
+            hud.hide(after: .seconds(1.5))
+            return "Rien à corriger"
+        }
+        let (text, changes) = diff(readable(target.text.value), readable(target.text.applying(edits)))
+        guard await card.ask(text, changes: changes, note: keptBlocks(failures + skipped)) else { return "Ignoré" }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw Failure("App changée : rien n'a été modifié") }
+        let count = keystrokes
+        try await target.field.apply(edits, to: target.text) { self.keystrokes != count }
+        return "Corrigé"
+    }
+
+    func scheduleAuto() {
+        autoTask?.cancel()
+        guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, autoApps.contains(id) else { return }
+        autoTask = Task {
+            try? await Task.sleep(for: .seconds(Settings.autoDelay))
+            guard !Task.isCancelled else { return }
+            await runAuto(in: id)
+        }
+    }
+
+    func runAuto(in id: String) async {
+        guard !busy else { return scheduleAuto() }
+        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == id,
+              let field = Field.focused(in: app), field.isTextArea, field.selection?.length == 0 else { return }
+        let text = field.read()
+        let lines = text.lines.filter { !checkedLines.contains(text.text($0)) && text.text($0).contains(where: \.isLetter) }
+        guard !lines.isEmpty, lines.reduce(0, { $0 + $1.length }) <= 4000 else { return }
+        busy = true
+        autoRunning = true
+        statusItem.button?.image = icon(busy: true)
+        defer {
+            statusItem.button?.image = icon(busy: false)
+            autoRunning = false
+            busy = false
+        }
+        let count = keystrokes
+        let interrupted = { self.keystrokes != count || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != id }
+        do {
+            var doc = text.document(lines)
+            _ = try await rewriteBlocks(&doc, Options(model: Settings.model, effort: Settings.effort, mode: .proofread))
+            guard !interrupted(), field.value == text.value else { return }
+            let edits = text.edits(lines, doc).edits
+            guard !edits.isEmpty else {
+                checkedLines.formUnion(lines.map(text.text))
+                return
+            }
+            guard try await announce(text.excerpt(edits)) else {
+                checkedLines.formUnion(lines.map(text.text))
+                return report("Correction automatique annulée", beep: false)
+            }
+            guard !interrupted(), field.value == text.value, Field.focused(in: app).map({ CFEqual($0.element, field.element) }) ?? false else {
+                return
+            }
+            // Both versions are remembered, so undoing a correction does not bring it back.
+            defer { if !interrupted() { checkedLines.formUnion(lines.map(text.text)) } }
+            try await field.apply(edits, to: text, interrupted: interrupted)
+            let corrected = FieldText(text.applying(edits), runs: [])
+            checkedLines.formUnion(corrected.lines.map(corrected.text))
+            report(edits.count == 1 ? "1 correction automatique" : "\(edits.count) corrections automatiques", beep: false)
+        } catch is CancellationError {
+        } catch {
+            report(error.localizedDescription, beep: false)
+        }
+    }
+
+    func announce(_ excerpt: (before: String, after: String)) async throws -> Bool {
+        let (text, changes) = diff(excerpt.before, excerpt.after)
+        card.show(at: selectionAnchor())
+        announcing = true
+        defer {
+            announcing = false
+            card.close()
+        }
+        card.model.countdown = Settings.autoNotice
+        card.present(text, changes: changes, note: nil)
+        for remaining in stride(from: Settings.autoNotice, to: 0, by: -1) {
+            card.model.countdown = remaining
+            for _ in 0..<20 {
+                try await Task.sleep(for: .milliseconds(50))
+                if let choice = card.choice { return choice }
+                if card.cancelled { throw CancellationError() }
+            }
+        }
+        return true
     }
 
     func keptBlocks(_ failures: Int) -> String? {

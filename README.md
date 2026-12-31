@@ -6,14 +6,16 @@ Corrects and rephrases the text of the focused field, in any macOS app, without 
 
 <p>
   <img src="site/carte-clair.png" width="48%" alt="Correction card next to the text">
-  <img src="site/reglages-clair.png" width="48%" alt="Settings window">
+  <img src="site/carte-automatique.png" width="48%" alt="Automatic correction card with its countdown">
 </p>
 
 <sub>The app interface is in French for now. Text is corrected in its own language and never translated.</sub>
 
 ## What it does
 
-A shortcut (right ⌘ + / by default) copies the selection, or the whole field when nothing is selected, has it corrected by Claude through Claude Code, then shows the changes in a card next to the text: deletions struck through, additions highlighted. Return or Remplacer pastes the corrected text in place; Esc, a click elsewhere or typing dismisses it. Bold, italic, links, code and lists are kept.
+A shortcut (right ⌘ + / by default) reads the selection, or the whole field when nothing is selected, has it corrected by Claude through Claude Code, then shows the changes in a card next to the text: deletions struck through, additions highlighted. Return or Remplacer applies them; Esc, a click elsewhere or typing dismisses them. Only the changed words are replaced when the app allows it, so the rest of the text is left alone.
+
+Reformule can also correct on its own, in the programs you choose. When you stop typing, the card shows the changes with a countdown, then they are applied. Esc cancels them, and typing again stops the correction. This mode only fixes mistakes, it never rephrases. No program is active at first.
 
 The same corrections are in the right-click menu on a selection, under Services: "Reformule : corriger et reformuler" and "Reformule : corriger seulement". They replace the selection directly, without a card or the clipboard, and need no Accessibility permission. If they do not show up, enable them in System Settings > Keyboard > Keyboard Shortcuts > Services > Text.
 
@@ -34,7 +36,7 @@ cd reformule
 open ~/Applications/Reformule.app
 ```
 
-Then allow Reformule in System Settings > Privacy & Security > Accessibility: it needs it to read the shortcut and send ⌘C / ⌘V. The app is signed ad hoc, so macOS treats it as a new app after every build:
+Then allow Reformule in System Settings > Privacy & Security > Accessibility: it needs it to read the shortcut, read the focused field and replace words in it. The app is signed ad hoc, so macOS treats it as a new app after every build:
 
 ```sh
 tccutil reset Accessibility io.github.mickadoua.reformule
@@ -46,22 +48,25 @@ Everything is set in the Settings window, opened from the menu bar icon (Réglag
 
 - **Général** (General): launch at login, Accessibility permission status
 - **Correction**: model (Fable, Opus by default, Sonnet or Haiku, each in its latest version through Claude Code aliases), effort (low by default, medium or high), mode (correct and rephrase, or correct only)
+- **Automatique** (Automatic): programs where Reformule corrects on its own, pause before it starts (2 s by default), how long the changes are shown first (3 s by default)
 - **Raccourcis** (Shortcuts): shortcut recorded from the keyboard, telling left and right keys apart, and a reminder of the right-click Services
 
 ## How it works
 
-1. Reformule sends ⌘C. If nothing is copied, it selects the whole field (⌘A) and copies again.
-2. It splits the content into blocks (paragraphs, bullets, numbered items) and keeps the structure itself. URLs and code are replaced by tokens the model must copy back.
-3. `claude -p` receives the blocks and returns as many corrected blocks, as JSON. The call uses no tools, no MCP servers, no CLAUDE.md and none of the user's hooks.
-4. A block whose formatting markers or tokens changed is left as it was.
-5. Reformule shows the changes in a card next to the selection, placed from the Accessibility text bounds, or under the pointer when the app does not expose them. On Return it rebuilds the HTML, RTF and plain text and pastes them with ⌘V. The original clipboard is restored either way.
+1. Reformule reads the focused field through the Accessibility API and splits it into lines. URLs, code, links, @mentions and #channels are replaced by tokens the model must copy back.
+2. `claude -p` receives the lines and returns as many corrected lines, as JSON. The call uses no tools, no MCP servers, no CLAUDE.md and none of the user's hooks.
+3. A line whose tokens changed or moved is left as it was.
+4. Reformule shows the changes in a card next to the text cursor, or under the pointer when the app does not expose its position.
+5. It selects each changed word, checks that the selection is the expected word, types the replacement, checks the result, then puts the cursor back. It stops at the first surprise.
+
+When an app does not allow this, the shortcut falls back to copy and paste: ⌘C (after ⌘A if nothing is selected), correction, then the HTML, RTF and plain text are rebuilt and pasted with ⌘V, and the original clipboard is restored. Automatic correction never uses this fallback.
 
 ## Limitations
 
-- Content with images, image emoji or tables is not modified.
-- Underline, strikethrough and colors are lost.
-- Slack and Jira mentions (@someone) get no special handling.
-- In VS Code and JetBrains, ⌘C without a selection copies the current line: that line is what gets corrected.
+- Automatic correction has been tried in Slack and the Zen browser only. @mentions have not been tested in a real message yet.
+- A correction takes several seconds, the time for Claude to answer.
+- With the copy and paste fallback, underline, strikethrough and colors are lost, and content with images, image emoji or tables is not modified.
+- With that fallback in VS Code and JetBrains, ⌘C without a selection copies the current line: that line is what gets corrected.
 - Apps that replace the context menu, like many Electron apps, do not show Services: only the shortcut works there.
 
 ## Testing without the shortcut
@@ -74,7 +79,7 @@ Processes the clipboard content with the saved settings and writes the result ba
 
 ## Privacy
 
-Text is sent to Anthropic by Claude Code, with the signed-in account, and counts against its subscription or billing.
+Text is sent to Anthropic by Claude Code, with the signed-in account, and counts against its subscription or billing. In automatic mode, new or changed lines are sent at every pause, only in the programs you chose. Password fields are never read.
 
 ## License
 
