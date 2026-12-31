@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 enum Pane: String, CaseIterable, Identifiable {
-    case general, correction, shortcuts, about
+    case general, correction, automatic, shortcuts, about
 
     var id: Self { self }
 
@@ -11,6 +11,7 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "Général"
         case .correction: "Correction"
+        case .automatic: "Automatique"
         case .shortcuts: "Raccourcis"
         case .about: "À propos"
         }
@@ -20,6 +21,7 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape.fill"
         case .correction: "wand.and.sparkles"
+        case .automatic: "bolt.fill"
         case .shortcuts: "keyboard.fill"
         case .about: "info.circle.fill"
         }
@@ -29,6 +31,7 @@ enum Pane: String, CaseIterable, Identifiable {
         switch self {
         case .general: .gray
         case .correction: .indigo
+        case .automatic: .orange
         case .shortcuts: .purple
         case .about: .blue
         }
@@ -71,6 +74,7 @@ struct SettingsView: View {
                 switch pane.value ?? .general {
                 case .general: GeneralPane(app: app)
                 case .correction: CorrectionPane()
+                case .automatic: AutomaticPane(app: app)
                 case .shortcuts: ShortcutsPane(app: app)
                 case .about: AboutPane()
                 }
@@ -158,6 +162,52 @@ struct CorrectionPane: View {
             } footer: {
                 Text("Le raccourci clavier applique ce mode. Le clic droit propose les deux.")
                     .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct AutomaticPane: View {
+    @ObservedObject var app: App
+    @AppStorage("autoDelay") private var delay = 2.0
+    @AppStorage("autoNotice") private var notice = 3
+
+    var candidates: [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.bundleIdentifier.map { !app.autoApps.contains($0) } ?? false }
+            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    }
+
+    func name(_ id: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { FileManager.default.displayName(atPath: $0.path) } ?? id
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(app.autoApps, id: \.self) { id in
+                    LabeledContent(name(id)) {
+                        Button("Retirer") { app.autoApps.removeAll { $0 == id } }
+                    }
+                }
+                Menu("Ajouter un programme ouvert") {
+                    ForEach(candidates, id: \.processIdentifier) { candidate in
+                        Button(candidate.localizedName ?? "") { app.autoApps.append(candidate.bundleIdentifier!) }
+                    }
+                }
+            } header: {
+                Text("Programmes")
+            } footer: {
+                Text("Dans ces programmes, les fautes sont corrigées sur place quand tu arrêtes d'écrire, sans reformuler. Une carte montre les changements juste avant ; Échap les annule. À chaque pause, les lignes nouvelles ou modifiées sont envoyées à Claude.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Déclenchement") {
+                Picker("Après une pause de", selection: $delay) {
+                    ForEach([1.0, 2.0, 3.0, 5.0], id: \.self) { Text("\(Int($0)) s") }
+                }
+                Picker("Prévenir avant de corriger pendant", selection: $notice) {
+                    ForEach([1, 2, 3, 5, 8], id: \.self) { Text("\($0) s") }
+                }
             }
         }
     }

@@ -43,15 +43,21 @@ func generate(_ blocks: [String], _ options: Options) async throws -> [String] {
     try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(blocks))
     try input.fileHandleForWriting.close()
     let timeout = Task { try await Task.sleep(for: .seconds(60)); process.terminate() }
-    let data = await Task.detached { output.fileHandleForReading.readDataToEndOfFile() }.value
+    let data = await withTaskCancellationHandler {
+        await Task.detached { output.fileHandleForReading.readDataToEndOfFile() }.value
+    } onCancel: {
+        // Claude Code takes a second to exit on SIGTERM.
+        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
     timeout.cancel()
+    try Task.checkCancellation()
     let reply = try? JSONDecoder().decode(Reply.self, from: data)
     guard let result = reply?.structured_output?.blocks else { throw Failure(reply?.result ?? "Pas de réponse de Claude") }
     guard result.count == blocks.count else { throw Failure("Claude a renvoyé \(result.count) blocs au lieu de \(blocks.count)") }
     return result
 }
 
-func rewrite(_ doc: inout Document, _ options: Options) async throws -> Int {
+func rewriteBlocks(_ doc: inout Document, _ options: Options) async throws -> Int {
     let indices = doc.blocks.indices.filter { doc.blocks[$0].text.contains(where: \.isLetter) }
     guard !indices.isEmpty else { return 0 }
     let originals = indices.map { doc.blocks[$0].text }
@@ -86,7 +92,7 @@ struct Correction {
         throw Failure("Aucun texte copié")
     }
     let original = doc
-    let failures = try await rewrite(&doc, options)
+    let failures = try await rewriteBlocks(&doc, options)
     let item = NSPasteboardItem()
     if isRich {
         let markup = html(doc)

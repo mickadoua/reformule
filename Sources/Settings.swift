@@ -71,5 +71,20 @@ struct Options {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "hotKey") }
     }
 
+    static var autoApps: [String] {
+        get { defaults.stringArray(forKey: "autoApps") ?? [] }
+        set { defaults.set(newValue, forKey: "autoApps") }
+    }
+
+    static var autoDelay: Double {
+        get { defaults.object(forKey: "autoDelay") as? Double ?? 2 }
+        set { defaults.set(newValue, forKey: "autoDelay") }
+    }
+
+    static var autoNotice: Int {
+        get { defaults.object(forKey: "autoNotice") as? Int ?? 3 }
+        set { defaults.set(newValue, forKey: "autoNotice") }
+    }
+
     static var options: Options { Options(model: model, effort: effort, mode: mode) }
 }
