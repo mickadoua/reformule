@@ -16,6 +16,13 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Reformule contacte le serveur de modèles que tu as choisi sur ton réseau.</string>
 	<key>NSServices</key>
 	<array>
 		<dict>
